@@ -152,8 +152,9 @@ def test_network_ports_going_down_are_counted_per_node_and_port():
 def test_a_made_up_size_is_spotted_only_on_file_level_storage():
     used = 12_345_678_848
     assert placeholder_size("dir", used, used + 2**50)       # rclone's 1 PiB free
+    assert placeholder_size("dir", used, 1125912252521470)  # the same, as Proxmox prints it (15 digits)
     assert placeholder_size("cifs", used, used + 2**40)
-    assert not placeholder_size("dir", used, used + 2**50 - 4096)  # a real filesystem
+    assert not placeholder_size("dir", used, used + 2**50 - 2**24)  # a real filesystem
     assert not placeholder_size("dir", used, used + 2**30)   # too small to be a placeholder
     assert not placeholder_size("lvmthin", 1, 1 + 2**40)     # block storage reports its real size
     assert not placeholder_size("dir", 0, 2**40)             # an empty or unread figure

@@ -665,11 +665,15 @@ FILE_LEVEL = {"dir", "nfs", "cifs", "glusterfs", "cephfs", "btrfs", "esxi"}
 def placeholder_size(typ, used, total):
     """True when a file-level storage reports a made-up size. Mounts that can't learn the real one (rclone and other
     FUSE mounts of cloud drives, some gateways) report free space as a round power of two, 1 TiB or more; a real
-    filesystem's free space never lands exactly on one. Block storage (LVM, ZFS, Ceph) reports its real size."""
+    filesystem's free space practically never lands on one. Block storage (LVM, ZFS, Ceph) reports its real size."""
     if typ not in FILE_LEVEL or not total or not used:
         return False
     free = int(total) - int(used)
-    return free >= 2**40 and free & (free - 1) == 0
+    if free < 2**40 - 4096:
+        return False
+    nearest = 1 << round(math.log2(free))
+    # Proxmox prints large numbers to 15 significant digits, so the figure can be a few bytes off the exact power
+    return abs(free - nearest) <= max(4096, nearest >> 30)
 
 
 def merge_same_storage(rows, n_nodes):
