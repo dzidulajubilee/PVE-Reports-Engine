@@ -2,7 +2,36 @@
 
 ## Unreleased
 
+### Changed
+- Needs attention ranks warnings by how serious they are: network and cluster faults first, then gaps in backups
+  and replication, then room running out, then one guest's restart and routine upkeep.
+- Trends count guest backups, as the front page does, instead of backup tasks.
+- A node's memory peak is flagged from 85%, the point where the capacity page starts giving advice.
+- Corosync link drops logged close together become one outage; a link dropping on every node at once is named as
+  its network going down, and the report says whether another link kept the cluster together.
+- Storage that reports the same used and total bytes on several nodes, without being marked shared, is one row
+  naming those nodes.
+
+### Added
+- Replication failures of the period, from the node logs: Proxmox clears a job's fail count once it syncs again,
+  so a week of failures used to read as all in sync. Health, Needs attention and a Failed column in the
+  replication table show them; runs that synced but left their old snapshot behind are listed apart.
+- Needs attention: network ports the kernel logged going down, resource pressure peaks of 90% or more, and any
+  error logged 20 times or more that no other section covers.
+- Node stats: a node that stayed in the cluster but whose stats stopped updating (pvestatd stuck, often on an
+  unreachable storage) is reported as such, not as down.
+- Storage that is enabled but not available is shown and flagged instead of left out.
+
 ### Fixed
+- A node counted as down only when it left the cluster or restarted, not when its status in
+  /cluster/resources went stale.
+- "No answer" and other stretches built from 5-minute rounds no longer run across gaps between them: two short
+  outages hours apart no longer add up to one long one.
+- Mounts that report a made-up size (rclone and other cloud-drive mounts report 1 PiB free) show their used space
+  only, with no percentage, forecast or warning.
+- Replication jobs without a schedule show Proxmox's default, */15.
+- The Certificates table flows across pages when it is long, like the other tables.
+- Original look: the "Also" line under Needs attention is capped instead of listing every remaining item.
 - Original look: the dots beside "Needs attention" items now sit next to their text instead of drifting down the page.
 - Rack and Pulse looks: the last table column has space on its right, so text no longer runs into the edge of the header bar.
 
