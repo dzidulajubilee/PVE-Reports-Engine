@@ -457,6 +457,14 @@ def view_extras(d, v, warn_pct, when, fbytes, fmem, fpct, fduration, join, plura
             return f"{p[0]:.1f}% · {p[1]:.0f}%" if p else "–"
         x["pressure"] = [{"name": n["name"], "cpu": pr(n, "cpu"), "mem": pr(n, "mem"), "io": pr(n, "io"),
                           "hot": any((n["pressure"].get(k) or (0, 0))[0] >= 10 for k in ("cpu", "mem", "io"))} for n in nodes]
+        for k, what in (("io", "Disk I/O"), ("mem", "Memory"), ("cpu", "CPU")):
+            hot = sorted(((n["name"], *n["pressure"][k]) for n in nodes if n["pressure"].get(k)
+                          and (n["pressure"][k][0] >= 10 or (n["pressure"][k][1] or 0) >= 90)), key=lambda h: -h[2])
+            if hot:
+                avg = max(h[1] for h in hot)
+                att.append(("warn", "capacity", f"{what} pressure peaked at "
+                            + join([f"{h[2]:.0f}% on {h[0]}" for h in hot]) + f" (average {avg:.1f}% at most): guests "
+                            "waited on it at busy moments", f"{what.lower()} pressure peak {hot[0][2]:.0f}% on {hot[0][0]}"))
     if d.get("x_pools") is not None and d["x_pools"]["used"]:
         x["pools"] = [{**p, "ram_text": fmem(p["ram"], 0), "disk_text": fbytes(p["disk"]), "cpu_text": fpct(p["cpu"])}
                       for p in d["x_pools"]["pools"]]

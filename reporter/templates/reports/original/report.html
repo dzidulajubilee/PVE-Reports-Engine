@@ -118,7 +118,7 @@ h1 { font-size: 30px; line-height: 1.15; font-weight: 500; }
   <section class="att keep">
     <h2 class="head">Needs attention</h2>
     <ul>{% for a in v.attention[:6] %}<li><span class="led odot {{ a.level }}"></span><span>{{ a.text }}{% if a.aside and a.aside != "page 4" %}. <span class="muted">{{ a.aside[0]|upper }}{{ a.aside[1:] }}</span>{% endif %}</span></li>{% endfor %}</ul>
-    {% if v.attention|length > 6 %}<p class="note" style="margin-top:8px">Also: {{ v.attention[6:]|map(attribute="short")|join("; ") }}</p>{% endif %}
+    {% if v.attention|length > 6 %}<p class="note" style="margin-top:8px">Also: {{ v.attention[6:12]|map(attribute="short")|join("; ") }}{% if v.attention|length > 12 %}; and {{ v.attention|length - 12 }} more in the report{% endif %}</p>{% endif %}
   </section>
   {% endif %}
 

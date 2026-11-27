@@ -7,9 +7,13 @@ says "servers" and "systems" instead of nodes and guests.
 
 import datetime as dt
 import math
+import re
 from collections import Counter
 
 from . import config
+
+LOG_REPEAT = 20  # the same error this often in a period gets a line on the front page
+MEM_WARN = 85  # a node's memory peak worth a line on the front page, and advice on the capacity page
 
 DAY = 86400
 GIB = 1024**3
@@ -310,7 +314,7 @@ def view(d, p, kind, settings, on=None):
     nrows = []
     for n in nodes:
         nrows.append({**n, "cpu_text": f"{fpct(n['cpu_avg'])} · {fpct(n['cpu_max'])}",
-                      "mem_text": f"{fpct(n['mem_avg'])} · {fpct(n['mem_max'])}", "mem_hot": (n["mem_max"] or 0) >= 90,
+                      "mem_text": f"{fpct(n['mem_avg'])} · {fpct(n['mem_max'])}", "mem_hot": (n["mem_max"] or 0) >= MEM_WARN,
                       "local_text": fpct(n["local_pct"]), "local_hot": (n["local_pct"] or 0) >= warn_pct,
                       "up_text": fdays_short(n["uptime"]), "up_long": up_long(n["uptime"]),
                       "ratio": f"{n['vcpu'] / n['cores']:.1f}×" if n["cores"] else "–",
@@ -371,7 +375,7 @@ def view(d, p, kind, settings, on=None):
         v["verdict"] = "This report is incomplete. Some figures couldn't be read from Proxmox."
     v["coverage_note"] = coverage_note(d, word)
     v["counts"] = {"ok": v["health_ok"] + sum(1 for r in rows if not r["tone"]) +
-                   sum(1 for n in nodes if n["online"] and not n["down"] and (n["mem_max"] or 0) < 90),
+                   sum(1 for n in nodes if n["online"] and not n["down"] and (n["mem_max"] or 0) < MEM_WARN),
                    "warn": sum(1 for f in v["findings"] if f["level"] == "warn"),
                    "fail": sum(1 for f in v["findings"] if f["level"] == "fail")}
     return v
@@ -503,7 +507,7 @@ def attention(d, v, word, this, warn_pct):
             d["end"] - 1, ledger=f"{', '.join(reboot)} running {d['nodes'][0]['kernel'] or '?'}, installed {kn} → reboot",
             plain=f"{plural(len(reboot), 'server')} need{'s' if len(reboot) == 1 else ''} a restart to finish an update")
     for n in d["nodes"]:
-        if (n["mem_max"] or 0) >= 90:
+        if (n["mem_max"] or 0) >= MEM_WARN:
             add("warn", "capacity", f"{n['name']} memory peaked at {n['mem_max']:.0f}%", f"{n['name']} memory peak {n['mem_max']:.0f}%",
                 when(n["mem_max_at"], "%a %H:%M") if n["mem_max_at"] else "", n["mem_max_at"],
                 ledger=f"{n['name']} memory peak {n['mem_max']:.1f}%",
@@ -522,6 +526,14 @@ def attention(d, v, word, this, warn_pct):
             add("bad", "backups", f"{plural(nf, 'backup-server job')} failed ({kinds})", f"{nf} PBS jobs failed")
     elif pbs and pbs.get("error"):
         add("warn", "backups", "The backup server couldn't be reached", "PBS not reachable")
+    covered = re.compile(r"replication job error|__replicate_|link: \d+ is down", re.I)  # other sections cover these
+    for g in d.get("logs") or []:
+        if g["count"] >= LOG_REPEAT and not covered.search(g["message"]):
+            msg = re.sub(r"\s+", " ", g["message"]).strip()
+            head = msg.split(" - ")[0][:34].rstrip(" :;,")
+            add("warn", "health", f"{g['unit'] or 'A service'} on {g['node']} logged the same error {times(g['count'])}: "
+                f"{msg[:110]}", f"{head} ×{g['count']}", when(g["first"], "%a %H:%M"), g["first"],
+                plain=f"Server {g['node']} kept logging the same error ({times(g['count'])})")
     for h in d["health"]:
         if h["key"] in ("clock",) and h["tone"] == "warn":
             add("warn", "health", f"Clock: {h['state']}", "Clock out of sync")
@@ -675,7 +687,7 @@ def memory_note(d):
     if not nodes:
         return ""
     hot = max(nodes, key=lambda n: n["mem_max"])
-    if hot["mem_max"] < 85:
+    if hot["mem_max"] < MEM_WARN:
         return ""
     s = f"{hot['name']} peaked at {hot['mem_max']:.0f}% memory" + (f" on {when(hot['mem_max_at'], '%a %-d %b at %H:%M')}" if hot["mem_max_at"] else "") + "."
     # a guest whose move would bring the peak under 80% and fits on the node with the most room
@@ -811,7 +823,7 @@ def timeline(d, v, warn_pct):
                     mark(c["t"], f"{name} moved out")
                 elif c["text"].endswith(f"to {node['name']}"):
                     mark(c["t"], f"{name} in")
-        if (node["mem_max"] or 0) >= 90 and node["mem_max_at"]:
+        if (node["mem_max"] or 0) >= MEM_WARN and node["mem_max_at"]:
             mark(node["mem_max_at"], f"memory {node['mem_max']:.0f}%", "warn")
         for s in v["storage"]:
             if s["node"] == node["name"] and s["tone"] and s["history"]:
@@ -857,7 +869,7 @@ def rack_units(d, v):
         if n["local_hot"]:
             meters.append(("Disk", n["local_pct"], "bad" if (n["local_pct"] or 0) >= 90 else "warn"))
         else:
-            meters.append(("Memory", n["mem_avg"], "warn" if (n["mem_max"] or 0) >= 90 else ""))
+            meters.append(("Memory", n["mem_avg"], "warn" if (n["mem_max"] or 0) >= MEM_WARN else ""))
         sub = f"{plural(n['guests'], 'guest')} · " + ("offline" if not n["online"] else f"up {n['up_text'].replace('d', ' d')}")
         units.append({"name": n["name"], "sub": sub, "bays": (bays + ["off"] * 8)[:8],
                       "meters": [{"label": a, "v": b, "text": fpct(b), "tone": t} for a, b, t in meters],
