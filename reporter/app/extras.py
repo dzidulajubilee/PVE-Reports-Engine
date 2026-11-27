@@ -456,7 +456,8 @@ def view_extras(d, v, warn_pct, when, fbytes, fmem, fpct, fduration, join, plura
     if d.get("x_cluster_net") is not None:
         x["cluster_net"] = d["x_cluster_net"]
         held = not d.get("quorum_lost")
-        for o in d["x_cluster_net"].get("outages", [])[:3]:
+        # a whole link network going down matters more than one pair of nodes losing sight of each other
+        for o in sorted(d["x_cluster_net"].get("outages", []), key=lambda o: (not o["every_node"], o["t"]))[:3]:
             net = f" ({o['net']})" if o["net"] else ""
             at = o["at"] = when(o["t"], "%a %-d %b %H:%M")
             spare = (f"; link {join(o['others'])} kept the cluster together" if o["others"] and held else
