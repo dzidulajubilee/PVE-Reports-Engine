@@ -121,3 +121,17 @@ def test_local_only_cluster_charts_every_node():
     v = view(d, p, "weekly", st)
     assert [r["node"] for r in v["chart_rows"]] == ["hv-03", "hv-01", "hv-02"]
     assert v["chart_caption"] == "Guest storage per node, last 12 weeks"
+
+
+def test_figures_read_back_from_json_still_make_a_report():
+    import json
+
+    from app import sample, text
+
+    start, end, d, p = sample.typical("weekly")
+    d["repl_failures"] = {"201-0": {"failed": 2, "cleanup": 0, "reasons": {"zfs snapshot timeouts": 2}, "last": 0}}
+    d["health"] = [h for h in d["health"] if h["key"] != "replication"] + [
+        {"key": "replication", "what": "Replication", "state": "1 of 4 failed at times, all in sync now", "tone": "warn"}]
+    d, p = json.loads(json.dumps(d, default=str)), json.loads(json.dumps(p, default=str))
+    v = text.view(d, p, "weekly", config.load_settings())
+    assert any("mostly zfs snapshot timeouts" in a["text"] for a in v["attention"])

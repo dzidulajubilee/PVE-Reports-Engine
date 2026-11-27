@@ -512,7 +512,7 @@ def attention(d, v, word, this, warn_pct):
         if h["key"] == "replication" and h["tone"] == "warn":  # failed during the period, every job in sync now
             failed = {j: f for j, f in (d.get("repl_failures") or {}).items() if f["failed"]}
             n = sum(f["failed"] for f in failed.values())
-            why = sum((f["reasons"] for f in failed.values()), Counter()).most_common(1)
+            why = sum((Counter(f["reasons"]) for f in failed.values()), Counter()).most_common(1)  # a dict once saved
             why = f", mostly {why[0][0]}" if why else ""
             add("warn", "health", f"Replication failed {times(n)} on {plural(len(failed), 'job')} {this}{why}; "
                 "every job has synced since", f"replication failed {n}× on {len(failed)} jobs",
