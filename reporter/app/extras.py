@@ -219,7 +219,7 @@ def replication(S, online, names, fails):
     for n in online:
         for r in S.get(f"/nodes/{n}/replication") or []:
             rows.append({"id": r.get("id"), "guest": r.get("guest"), "name": names.get(r.get("guest"), ""),
-                         "source": r.get("source") or n, "target": r.get("target"), "schedule": r.get("schedule"),
+                         "source": r.get("source") or n, "target": r.get("target"), "schedule": r.get("schedule") or "*/15",  # Proxmox's default when a job has none
                          "last_sync": r.get("last_sync"), "duration": r.get("duration"),
                          "fail_count": r.get("fail_count") or 0, "error": (r.get("error") or "")[:160],
                          "failed": (fails.get(r.get("id")) or {}).get("failed", 0),
@@ -441,7 +441,7 @@ def view_extras(d, v, warn_pct, when, fbytes, fmem, fpct, fduration, join, plura
         x["replication_logged"] = any(r["failed"] for r in d["x_replication"])
         cl = sorted((r for r in d["x_replication"] if r["cleanup"]), key=lambda r: -r["cleanup"])
         x["replication_cleanup"] = (join([f"{r['id']} {r['cleanup']}×" for r in cl[:8]])
-                                    + (f" and {len(cl) - 8} more jobs" if len(cl) > 8 else "")) if cl else ""
+                                    + (f" and {plural(len(cl) - 8, 'more job')}" if len(cl) > 8 else "")) if cl else ""
     nodes = d.get("nodes") or []
     if any(n.get("net_in") is not None for n in nodes) and "network" in v["_on"]:
         x["network"] = [{"name": n["name"], "in": fbytes(n.get("net_in")), "out": fbytes(n.get("net_out")),
