@@ -654,21 +654,26 @@ def collect_storage(S, stores_res, storage_cfg, start, end, now, settings):
     return out
 
 
+def guest_backups(S, t, tz):
+    """One result per guest from a vzdump task: a task backing up many guests is many backups."""
+    log_lines = S.get(f"/nodes/{t['node']}/tasks/{t['upid']}/log", limit=50000)
+    parsed = parse_vzdump([x.get("t", "") for x in log_lines or []], t["starttime"], tz)
+    if not parsed and str(t.get("id", "")).isdigit():
+        parsed = [{"vmid": int(t["id"]), "ok": t.get("status") == "OK", "t": t["starttime"],
+                   "reason": None if t.get("status") == "OK" else t.get("status"), "seconds": None, "size": None}]
+    for p in parsed:
+        p["node"] = t["node"]
+        p["task_seconds"] = (t.get("endtime") or t["starttime"]) - t["starttime"]
+    return parsed
+
+
 def collect_backups(S, tasks, guests_res, stores_res, storage_cfg, bks, s_, tz, full, online_nodes=()):
     names = {g["vmid"]: g.get("name") or str(g["vmid"]) for g in guests_res}
     runs = []
     for t in tasks:
         if t.get("type") != "vzdump" or t.get("starttime") is None:
             continue
-        log_lines = S.get(f"/nodes/{t['node']}/tasks/{t['upid']}/log", limit=50000)
-        parsed = parse_vzdump([x.get("t", "") for x in log_lines or []], t["starttime"], tz)
-        if not parsed and t.get("id", "").isdigit():
-            parsed = [{"vmid": int(t["id"]), "ok": t.get("status") == "OK", "t": t["starttime"],
-                       "reason": None if t.get("status") == "OK" else t.get("status"), "seconds": None, "size": None}]
-        for p in parsed:
-            p["node"] = t["node"]
-            p["task_seconds"] = (t.get("endtime") or t["starttime"]) - t["starttime"]
-            runs.append(p)
+        runs += guest_backups(S, t, tz)
     ok = [r for r in runs if r["ok"]]
     failed = [r for r in runs if not r["ok"]]
     out = {"runs_total": len(runs), "runs_ok": len(ok), "runs_failed": len(failed)}

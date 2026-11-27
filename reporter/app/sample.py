@@ -353,7 +353,7 @@ def add_extras(d, size):
     d["x_trends"] = {"labels": ["W39", "W40", "W41", "W42", "W43", "W44", "W45", "W46"],
                      "rows": [("CPU, average %", [12, 14, None, 15, 16, 17, 16, 18], "pct"),
                               ("Memory, average %", [60, 61, 61, 62, 63, 63, 64, 64], "pct"),
-                              ("Backup jobs run", [21] * 8, "num"), ("Backup jobs with errors", [0, 0, 0, 1, 0, 0, 0, 3], "num"),
+                              ("Guest backups run", [21] * 8, "num"), ("Guest backups failed", [0, 0, 0, 1, 0, 0, 0, 3], "num"),
                               ("Other tasks failed", [0, 1, 0, 0, 0, 2, 0, 2], "num")]}
     return d
 

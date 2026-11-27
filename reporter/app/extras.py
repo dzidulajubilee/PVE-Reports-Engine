@@ -9,8 +9,8 @@ and returns plain dicts. The view_* functions turn them into ready-made rows for
 import re
 from collections import Counter, defaultdict
 
-from . import db
-from .collect import DAY, mean, pbs_snapshots, rrd, timeframe_for
+from . import config, db
+from .collect import DAY, guest_backups, mean, pbs_snapshots, rrd, timeframe_for
 
 GIB = 1024**3
 SKIP_FS = {"squashfs", "iso9660", "tmpfs", "devtmpfs", "overlay", "efivarfs", "udf", "cdfs", "ramfs", "nsfs"}
@@ -342,14 +342,15 @@ def trends(S, online, ctx):
             if i is None or t.get("endtime") is None:
                 continue
             ok = t.get("status") == "OK" or str(t.get("status", "")).startswith("WARNINGS")
-            if t.get("type") == "vzdump":
-                runs[i] += 1
-                bad[i] += 0 if ok else 1
+            if t.get("type") == "vzdump":  # counted per guest, as the front page counts them
+                res = guest_backups(S, {**t, "node": t.get("node") or n}, config.TZ)
+                runs[i] += len(res)
+                bad[i] += sum(1 for r in res if not r["ok"])
             elif not ok:
                 failed[i] += 1
     return {"labels": [lbl for *_, lbl in per],
             "rows": [("CPU, average %", [mean(x) for x in cpu], "pct"), ("Memory, average %", [mean(x) for x in mem], "pct"),
-                     ("Backup jobs run", runs, "num"), ("Backup jobs with errors", bad, "num"),
+                     ("Guest backups run", runs, "num"), ("Guest backups failed", bad, "num"),
                      ("Other tasks failed", failed, "num")]}
 
 
