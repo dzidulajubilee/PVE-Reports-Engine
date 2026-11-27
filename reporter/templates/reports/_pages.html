@@ -50,6 +50,7 @@
       </tbody>
     </table>
     {% if v.writes_note %}<p class="note">{{ v.writes_note }}</p>{% endif %}
+    {% if v.storage_note %}<p class="note">{{ v.storage_note }}</p>{% endif %}
     {% else %}<p class="note">No storage figures could be read</p>{% endif %}
   </section>
   {% set manyn = v.nodes|length > 8 %}

@@ -6,9 +6,11 @@ from app import config, db
 from app.collect import (
     buckets,
     intervals,
+    merge_same_storage,
     newest_kernel,
     nic_link_downs,
     parse_vzdump,
+    placeholder_size,
     plain_reason,
     regression,
     replication_failures,
@@ -145,6 +147,28 @@ def test_network_ports_going_down_are_counted_per_node_and_port():
     out = nic_link_downs(t0, t0 + 2 * 86400)
     assert [(o["node"], o["nic"], o["count"], o["day_count"]) for o in out] == [("hv-01", "enp3s0", 5, 4),
                                                                                 ("hv-02", "enp0s31f6", 1, 1)]
+
+
+def test_a_made_up_size_is_spotted_only_on_file_level_storage():
+    used = 12_345_678_848
+    assert placeholder_size("dir", used, used + 2**50)       # rclone's 1 PiB free
+    assert placeholder_size("cifs", used, used + 2**40)
+    assert not placeholder_size("dir", used, used + 2**50 - 4096)  # a real filesystem
+    assert not placeholder_size("dir", used, used + 2**30)   # too small to be a placeholder
+    assert not placeholder_size("lvmthin", 1, 1 + 2**40)     # block storage reports its real size
+    assert not placeholder_size("dir", 0, 2**40)             # an empty or unread figure
+
+
+def test_the_same_figures_on_every_node_become_one_row():
+    def row(node, used, total, shared=False):
+        return {"name": "share", "node": node, "shared": shared, "used": used, "total": total, "active": True,
+                "nodes": [node]}
+
+    out = merge_same_storage([row("hv-01", 5, 10), row("hv-02", 5, 10), row("hv-03", 5, 10)], 3)
+    assert len(out) == 1 and out[0]["node"] == "all 3 nodes" and out[0]["same_on"] == 3
+    out = merge_same_storage([row("hv-01", 5, 10), row("hv-02", 5, 10), row("hv-03", 5, 10)], 4)
+    assert out[0]["node"] == "hv-01, hv-02, hv-03"
+    assert len(merge_same_storage([row("hv-01", 5, 10), row("hv-02", 6, 10)], 2)) == 2  # one differs: kept apart
 
 
 def test_backfill_reads_past_journals_once():

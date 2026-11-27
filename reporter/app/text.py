@@ -109,6 +109,16 @@ def storage_label(s):
     return f"{s['name']} {s['node']}" if s["node"] else s["name"]
 
 
+def storage_size(s):
+    if not s.get("active", True):
+        return "not available"
+    if s["used"] is None:
+        return "–"
+    if not s.get("size_known", True):
+        return f"{fbytes(s['used'])} used"
+    return f"{fbytes(s['used'])} / {fbytes(s['total'])}"
+
+
 def storage_on(s):
     return f"{s['name']} on {s['node']}" if s["node"] else s["name"]
 
@@ -230,13 +240,23 @@ def view(d, p, kind, settings, on=None):
         tone = tone_of_storage(s, warn_pct)
         rows.append({**s, "label": storage_label(s), "on": storage_on(s), "type_label": TYPES.get(s["type"], s["type"]),
                      "pct_text": fpct(s["pct"]), "pct1": fpct(s["pct"], 1),
-                     "size_text": f"{fbytes(s['used'])} / {fbytes(s['total'])}" if s["used"] is not None else "–",
-                     "size_short": fbytes(s["total"]),
+                     "size_text": storage_size(s),
+                     "size_short": fbytes(s["total"]) if s.get("total") else "–",
                      "change_text": signed_pts(s["change_pts"]), "rate": rate_text(s, warn_pct), "tone": tone,
                      "eta_warn_text": ("passed" if s["eta_warn"] == 0 else f"~{s['eta_warn']:.0f}d") if s["eta_warn"] is not None else "–",
                      "eta_full_text": f"~{s['eta_full']:.0f}d" if s["eta_full"] is not None else "–",
                      "per_week_text": signed_pts(s["per_week"]).replace(" pts", "") if s["per_week"] is not None else "–"})
     v["storage"] = rows
+    v["storage_same"] = any(s.get("same_on") for s in rows)
+    unsized = [s["name"] for s in rows if s.get("active", True) and not s.get("size_known", True)]
+    notes = []
+    if unsized:
+        notes.append(f"{join(sorted(set(unsized)))} {'doesn' if len(set(unsized)) == 1 else 'don'}'t report a real size "
+                     "(common with cloud-drive mounts), so there's no percentage, forecast or warning for "
+                     f"{'it' if len(set(unsized)) == 1 else 'them'}")
+    if v["storage_same"]:
+        notes.append("A row naming several nodes had the same figures on each, often one share mounted on every node")
+    v["storage_note"] = ". ".join(notes)
     main = main_storage(d["storage"])
     v["main"] = next((r for r in rows if main and r["name"] == main["name"] and r["node"] == main["node"]), None)
     v["chart_rows"], v["chart_caption"] = chart_rows(rows, v["main"])
@@ -440,6 +460,10 @@ def attention(d, v, word, this, warn_pct):
         if not n["online"] and not n["down"]:
             add("bad", "availability", f"{n['name']} is offline", f"{n['name']} offline", "now",
                 plain=f"Server {n['name']} is offline")
+    for s in v["storage"]:
+        if not s.get("active", True):
+            add("warn", "health", f"Storage {s['on']} isn't available: unmounted, unreachable or failing",
+                f"{s['label']} not available", plain=f"Storage {s['on']} couldn't be reached")
     for s in v["storage"]:
         if s["tone"] not in ("bad", "warn") or s["backup_only"] and s["tone"] != "bad":
             continue

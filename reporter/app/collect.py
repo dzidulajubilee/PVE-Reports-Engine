@@ -610,16 +610,19 @@ def collect_storage(S, stores_res, storage_cfg, start, end, now, settings):
     hist_start = min(s_, e_ - 84 * DAY)  # 12 weeks for the chart and the trend
     for r in sorted(stores_res, key=lambda r: (not r.get("shared"), r["storage"], r.get("node", ""))):
         key = (r["storage"], "" if r.get("shared") else r.get("node"))
-        if key in seen or not r.get("maxdisk"):
+        cfg = storage_cfg.get(r["storage"], {})
+        if key in seen or cfg.get("disable") or (not r.get("maxdisk") and r.get("status", "available") == "available"):
             continue
         seen.add(key)
-        cfg = storage_cfg.get(r["storage"], {})
+        typ = cfg.get("type") or r.get("plugintype") or ""
+        known = bool(r.get("maxdisk")) and not placeholder_size(typ, r.get("disk"), r.get("maxdisk"))
         content = set((cfg.get("content") or r.get("content") or "").split(","))
         node = r.get("node")
         pts = rrd(S, f"/nodes/{node}/storage/{r['storage']}", hist_start, e_, "AVERAGE", now, timeframe="year")
-        hist = [(p["time"], 100 * p["used"] / p["total"]) for p in pts or [] if p.get("total") and p.get("used") is not None]
+        hist = [(p["time"], 100 * p["used"] / p["total"]) for p in pts or [] if p.get("total") and p.get("used") is not None
+                and known]
         in_period = [h for h in hist if h[0] >= s_]
-        cur_pct = 100 * r["disk"] / r["maxdisk"] if r.get("disk") is not None else None
+        cur_pct = 100 * r["disk"] / r["maxdisk"] if r.get("disk") is not None and known else None
         at_end = in_period[-1][1] if in_period else None
         if e_ >= now - 3600 and cur_pct is not None:
             at_end = cur_pct
@@ -638,8 +641,10 @@ def collect_storage(S, stores_res, storage_cfg, start, end, now, settings):
             "name": r["storage"],
             "node": "" if r.get("shared") else node,
             "shared": bool(r.get("shared")),
-            "type": cfg.get("type") or r.get("plugintype") or "",
-            "used": r.get("disk"), "total": r.get("maxdisk"),
+            "type": typ,
+            "used": r.get("disk"), "total": r.get("maxdisk") if known else None,
+            "size_known": known,
+            "nodes": [] if r.get("shared") else [node],
             "pct": pct,
             "change_pts": (at_end - at_start) if at_end is not None and at_start is not None else None,
             "per_week": per_day * 7 if per_day is not None else None,
@@ -651,6 +656,42 @@ def collect_storage(S, stores_res, storage_cfg, start, end, now, settings):
             "backup": "backup" in content,
             "active": r.get("status", "available") == "available",
         })
+    return merge_same_storage(out, len({r.get("node") for r in stores_res if r.get("node")}))
+
+
+FILE_LEVEL = {"dir", "nfs", "cifs", "glusterfs", "cephfs", "btrfs", "esxi"}
+
+
+def placeholder_size(typ, used, total):
+    """True when a file-level storage reports a made-up size. Mounts that can't learn the real one (rclone and other
+    FUSE mounts of cloud drives, some gateways) report free space as a round power of two, 1 TiB or more; a real
+    filesystem's free space never lands exactly on one. Block storage (LVM, ZFS, Ceph) reports its real size."""
+    if typ not in FILE_LEVEL or not total or not used:
+        return False
+    free = int(total) - int(used)
+    return free >= 2**40 and free & (free - 1) == 0
+
+
+def merge_same_storage(rows, n_nodes):
+    """A storage not marked shared that reports the same used and total bytes on several nodes becomes one row
+    naming them: often one remote share mounted on every node. It says 'same figures on each', which is true either
+    way, rather than claiming one storage."""
+    groups = defaultdict(list)
+    for r in rows:
+        if not r["shared"] and r["used"] is not None and r["active"]:
+            groups[r["name"]].append(r)
+    out, done = [], set()
+    for r in rows:
+        g = groups.get(r["name"]) if not r["shared"] else None
+        if not g or len(g) < 2 or len({(x["used"], x["total"]) for x in g}) > 1 or r not in g:
+            out.append(r)
+            continue
+        if r["name"] in done:
+            continue
+        done.add(r["name"])
+        nodes = sorted(x["node"] for x in g)
+        out.append({**r, "node": f"all {len(nodes)} nodes" if len(nodes) == n_nodes else ", ".join(nodes),
+                    "nodes": nodes, "same_on": len(nodes)})
     return out
 
 

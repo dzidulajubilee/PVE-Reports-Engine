@@ -138,6 +138,9 @@ def typical(kind="weekly"):
         storage_row("local-zfs", "hv-01", False, "zfspool", 41, 1.9 * TB, 0.2, 0.2, e_=e_, rng=rng),
         storage_row("local-zfs", "hv-02", False, "zfspool", 38, 1.9 * TB, -0.4, -0.4, e_=e_, rng=rng),
         storage_row("local-zfs", "hv-03", False, "zfspool", 87, 1.9 * TB, 4.6, 4.6, eta_warn=0, eta_full=21, e_=e_, rng=rng),
+        {**storage_row("cloud-drive", "all 3 nodes", False, "dir", 1, 1 * TB, 0.0, 0.0, backup_only=True, e_=e_, rng=rng),
+         "used": 9.4e9, "total": None, "pct": None, "change_pts": None, "per_week": None, "history": [],
+         "size_known": False, "nodes": ["hv-01", "hv-02", "hv-03"], "same_on": 3},
     ]
     rows, failures = [], []
     fail_days = {110: [2], 140: [3, 4]} if n == 7 else {110: [min(2, n - 1)], 140: [min(3, n - 1)]}
@@ -208,7 +211,7 @@ def typical(kind="weekly"):
                            "garbage collection": {"ok": 1, "failed": 0}}, "failed": []}}
     p = {"start": s_ - (e_ - s_), "end": s_, "coverage": 1.0, "available_pct": 100.0,
          "backups": {"runs_total": total, "runs_ok": total, "runs_failed": 0},
-         "storage": [{**s, "pct": s["pct"] - s["change_pts"]} for s in storage],
+         "storage": [{**s, "pct": s["pct"] - s["change_pts"] if s["pct"] is not None else None} for s in storage],
          "guests_running": {"running": len(running) - 1, "total": len(gl)}}
     return start, end, add_extras(d, "typical"), p
 
