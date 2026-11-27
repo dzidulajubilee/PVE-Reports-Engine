@@ -292,7 +292,7 @@
     {{ ptitle(27, "Cluster network", "h3", "h3") }}
     <table class="t"><thead><tr><th>Node</th><th>Corosync links</th></tr></thead>
     <tbody>{% for l in cn.links %}<tr><td>{{ nm(l.node) }}</td><td class="mono small">{{ l.rings|join(" · ") or "–" }}</td></tr>{% endfor %}</tbody></table>
-    <p class="note">{% if cn.down %}Links that went down: {% for e in cn.down %}link {{ e.link }} to {{ e.peer }} {{ e.count }}× (seen by {{ e.seen_by }}){{ "; " if not loop.last }}{% endfor %}{% elif d.logs_collected %}No link went down in the logs {{ v.this }}{% endif %}{% if cn.links and cn.links[0].rings|length < 2 %}. One link per node: a second link keeps the cluster together when the first network fails{% endif %}{% if cn.qdevice %}. A QDevice adds a vote{% endif %}</p>
+    <p class="note">{% if cn.outages %}Link drops: {% for o in cn.outages %}link {{ o.link }}{% if o.net %} ({{ o.net }}){% endif %} {{ o.at }}, {% if o.every_node %}on every node at once{% else %}between {{ o.pairs }} pair{{ "s" if o.pairs != 1 }} (logged by {{ o.seen_by|join(", ") }}){% endif %}{{ "; " if not loop.last }}{% endfor %}{% elif cn.down %}Links that went down: {% for e in cn.down %}link {{ e.link }} to {{ e.peer }} {{ e.count }}× (seen by {{ e.seen_by }}){{ "; " if not loop.last }}{% endfor %}{% elif d.logs_collected %}No link went down in the logs {{ v.this }}{% endif %}{% if cn.links and cn.links[0].rings|length < 2 %}. One link per node: a second link keeps the cluster together when the first network fails{% endif %}{% if cn.qdevice %}. A QDevice adds a vote{% endif %}</p>
   </section>
   {% endif %}
   {% if "security" in on and X.security %}{% set sec = X.security %}

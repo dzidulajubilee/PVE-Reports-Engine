@@ -250,15 +250,44 @@ def cluster_net(S, s_, e_):
     ids = {str(n.get("nodeid")): n.get("name") for n in nodes}
     links = [{"node": n.get("name"), "id": n.get("nodeid"),
               "rings": [n[k] for k in sorted(n) if re.match(r"ring\d+_addr|link\d+", k) and n.get(k)]} for n in nodes]
-    events = Counter()
-    for r in db.query("select t, node, message from logs where t >= ? and t < ? and message like '%link:%is down%'", s_, e_):
+    events, raw = Counter(), []
+    for r in db.query("select t, node, message from logs where t >= ? and t < ? and message like '%link:%is down%' "
+                      "order by t", s_, e_):
         m = KNET.search(r["message"])
         if m:
-            events[(r["node"], ids.get(m["host"], f"node {m['host']}"), m["link"])] += 1
+            peer = ids.get(m["host"], f"node {m['host']}")
+            events[(r["node"], peer, m["link"])] += 1
+            raw.append((r["t"], m["link"], r["node"], peer))
     qd = S.quiet("/cluster/config/qdevice")
-    return {"links": sorted(links, key=lambda x: str(x["node"])),
+    links = sorted(links, key=lambda x: str(x["node"]))
+    return {"links": links,
             "down": [{"seen_by": a, "peer": b, "link": c, "count": n} for (a, b, c), n in events.most_common(10)],
+            "outages": link_outages(raw, [x["node"] for x in links], links),
             "qdevice": bool(qd)}
+
+
+def link_outages(raw, names, links, window=120):
+    """Link-down lines close together in time on the same link, as one outage each: [{link, t, seen_by, pairs,
+    every_node, net, others}]. Every node losing the link at once points at the network behind it, not one node."""
+    out = []
+    for t, link, node, peer in sorted(raw):
+        o = next((x for x in out if x["link"] == link and t - x["last"] <= window), None)
+        if o is None:
+            o = {"link": link, "t": t, "last": t, "seen_by": set(), "pairs": set()}
+            out.append(o)
+        o["last"] = t
+        o["seen_by"].add(node)
+        o["pairs"].add(frozenset((node, peer)))
+    for o in out:
+        i = int(o["link"]) if o["link"].isdigit() else -1
+        addrs = [x["rings"][i] for x in links if 0 <= i < len(x["rings"])]
+        nets = {a.rsplit(".", 1)[0] for a in addrs if a.count(".") == 3}
+        o["net"] = f"{nets.pop()}.x" if len(nets) == 1 else None
+        o["others"] = [str(j) for j in range(max((len(x["rings"]) for x in links), default=0)) if str(j) != o["link"]]
+        o["every_node"] = len(names) > 1 and set(names) <= o["seen_by"]
+        o["seen_by"], o["pairs"] = sorted(o["seen_by"]), len(o["pairs"])
+        del o["last"]
+    return out
 
 
 def storage_detail(S, online, d):
@@ -426,9 +455,20 @@ def view_extras(d, v, warn_pct, when, fbytes, fmem, fpct, fduration, join, plura
         x["tags"] = d["x_pools"]["tags"]
     if d.get("x_cluster_net") is not None:
         x["cluster_net"] = d["x_cluster_net"]
-        for e in d["x_cluster_net"]["down"][:2]:
-            att.append(("warn", "health", f"Cluster link {e['link']} to {e['peer']} went down {plural(e['count'], 'time')} "
-                        f"(logged by {e['seen_by']})", f"link {e['link']} to {e['peer']} down {e['count']}×"))
+        held = not d.get("quorum_lost")
+        for o in d["x_cluster_net"].get("outages", [])[:3]:
+            net = f" ({o['net']})" if o["net"] else ""
+            at = o["at"] = when(o["t"], "%a %-d %b %H:%M")
+            spare = (f"; link {join(o['others'])} kept the cluster together" if o["others"] and held else
+                     "; there's no second link" if not o["others"] else "")
+            if o["every_node"]:
+                text = f"Cluster link {o['link']}{net} dropped on every node at once {at}{spare}"
+                short = f"link {o['link']} network dropped {when(o['t'], '%a %H:%M')}"
+            else:
+                text = (f"Cluster link {o['link']}{net} dropped between {plural(o['pairs'], 'pair')} of nodes {at} "
+                        f"(logged by {join(o['seen_by'])}){spare}")
+                short = f"link {o['link']} down {when(o['t'], '%a %H:%M')}"
+            att.append(("warn", "health", text, short))
     if d.get("x_storage_detail") is not None:
         sd = d["x_storage_detail"]
         x["storage_detail"] = sd if (sd["lvm"] or sd["zfs"] or sd["ceph"]) else None

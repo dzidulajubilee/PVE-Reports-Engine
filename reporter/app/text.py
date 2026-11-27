@@ -420,6 +420,13 @@ def attention(d, v, word, this, warn_pct):
         add("bad", "availability", f"{n['name']} was down for {fmin(n['down_s'] / 60)}", f"{n['name']} down {fmin(n['down_s'] / 60)}",
             when(n["down"][0][0], "%a %H:%M"), n["down"][0][0], plain=f"Server {n['name']} was down for {fmin(n['down_s'] / 60)}")
     for n in d["nodes"]:
+        if n.get("stale"):
+            m = fmin(n["stale_s"] / 60)
+            add("warn", "health", f"{n['name']} stayed in the cluster but stopped reporting its stats for {m} "
+                f"(pvestatd, often stuck on a storage it can't reach)", f"{n['name']} stats silent {m}",
+                when(n["stale"][0][0], "%a %H:%M"), n["stale"][0][0],
+                plain=f"Server {n['name']} kept running but stopped sending its figures for {m}")
+    for n in d["nodes"]:
         if not n["online"] and not n["down"]:
             add("bad", "availability", f"{n['name']} is offline", f"{n['name']} offline", "now",
                 plain=f"Server {n['name']} is offline")

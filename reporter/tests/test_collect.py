@@ -5,11 +5,13 @@ import datetime as dt
 from app import config, db
 from app.collect import (
     buckets,
+    intervals,
     newest_kernel,
     parse_vzdump,
     plain_reason,
     regression,
     snap_guests,
+    snap_nodes,
     snapshot_coverage,
 )
 
@@ -72,6 +74,39 @@ def test_restarts_and_coverage_from_snapshots():
     g = snap_guests(t0, t0 + 3600)
     assert len(g[130]["restarts"]) == 1
     assert 0.99 <= snapshot_coverage(t0, t0 + 3600) <= 1.0
+
+
+def test_a_gap_in_the_rounds_ends_a_run():
+    # failed rounds at 12:45-13:10 and one at 18:05 are two stretches, not one from 12:45 to 18:10
+    rounds = [(t, True) for t in range(0, 1800, 300)] + [(19800, True)]
+    assert intervals(rounds) == [(0, 1800), (19800, 20100)]
+
+
+def test_a_node_still_in_the_cluster_has_stale_stats_not_an_outage():
+    t0 = int(dt.datetime(2026, 1, 12, tzinfo=TZ).timestamp())
+    with db.tx() as c:
+        for i in range(12):
+            t = t0 + i * 300
+            gone = i in (2, 3)    # dropped out of the cluster
+            silent = i in (7, 8)  # in the cluster, but pvestatd didn't update its status
+            c.execute("insert into snap_cluster values (?, 1, ?, 3)", (t, 2 if gone else 3))
+            c.execute("insert into snap_node values (?, 'hv-02', ?, ?, 0.1, 1, 2)",
+                      (t, 0 if gone or silent else 1, None if gone or silent else 9000 + i * 300))
+    n = snap_nodes(t0, t0 + 3600)["hv-02"]
+    assert n["down"] == [(t0 + 600, t0 + 1200)]
+    assert n["stale"] == [(t0 + 2100, t0 + 2700)]
+
+
+def test_a_link_dropping_on_every_node_is_one_outage():
+    from app.extras import link_outages
+
+    links = [{"node": f"hv-0{i}", "rings": [f"10.9.8.{i}", f"10.9.9.{i}"]} for i in (1, 2, 3)]
+    raw = [(100, "0", "hv-01", "hv-02"), (100, "0", "hv-02", "hv-01"), (101, "0", "hv-02", "hv-03"),
+           (101, "0", "hv-03", "hv-02"), (5000, "0", "hv-03", "hv-01")]
+    out = link_outages(raw, ["hv-01", "hv-02", "hv-03"], links)
+    assert len(out) == 2
+    assert out[0]["every_node"] and out[0]["net"] == "10.9.8.x" and out[0]["others"] == ["1"] and out[0]["pairs"] == 2
+    assert not out[1]["every_node"] and out[1]["seen_by"] == ["hv-03"]
 
 
 def test_backfill_reads_past_journals_once():

@@ -120,7 +120,7 @@ def typical(kind="weekly"):
                 "cpu_max": cpumax, "mem_avg": mem, "mem_p95": memmax - 6, "mem_max": memmax, "mem_max_at": at,
                 "cores": 32, "ram_total": 256 * GIB, "vcpu": vcpu, "ram_given": ram * GIB, "guests": nguests,
                 "guests_running": nguests, "local_pct": local, "pve": pve, "kernel": kernel, "kernel_new": new,
-                "reboot": new is not None, "down": [], "reboots": [], "down_s": 0,
+                "reboot": new is not None, "down": [], "stale": [], "reboots": [], "down_s": 0, "stale_s": 0,
                 "heat": _heat(rng, s_, e_, cpu / 300, cpu / 60, spike), "disks": [
                     {"dev": f"/dev/nvme{i}n1", "type": "nvme", "health": "PASSED", "wear": 82 if (name == "hv-02" and i == 2) else 12,
                      "model": "Example NVMe"} for i in range(4)]}
@@ -342,7 +342,9 @@ def add_extras(d, size):
                     "tags": [("prod", 11), ("db", 2), ("web", 3)], "used": True}
     d["x_cluster_net"] = {"links": [{"node": n["name"], "id": i + 1, "rings": [f"10.0.0.{21 + i}", f"10.1.0.{21 + i}"]}
                                     for i, n in enumerate(d["nodes"])],
-                          "down": [{"seen_by": "hv-01", "peer": "hv-02", "link": "0", "count": 3}], "qdevice": False}
+                          "down": [{"seen_by": "hv-01", "peer": "hv-02", "link": "0", "count": 3}],
+                          "outages": [{"link": "0", "t": d["start"] + 5 * DAY + 9 * 3600, "seen_by": ["hv-01", "hv-02"], "pairs": 1,
+                                       "every_node": False, "net": "10.0.0.x", "others": ["1"]}], "qdevice": False}
     d["x_storage_detail"] = {"lvm": [{"node": "hv-01", "name": "pve/data", "pct": 61.0, "meta_pct": 82.0}],
                              "zfs": [{"node": n["name"], "name": "rpool", "health": "ONLINE", "frag": min(90, 47 + 10 * i), "pct": 45.0,
                                       "dedup": 1} for i, n in enumerate(d["nodes"])],

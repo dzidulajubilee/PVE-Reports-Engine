@@ -213,9 +213,13 @@ def snapshot_coverage(start, end):
 
 
 def intervals(times_flags, step=300):
-    """[(t, bad)] in time order -> [(from, to)] runs where bad is true."""
+    """[(t, bad)] in time order -> [(from, to)] runs where bad is true. A gap over two rounds ends a run:
+    nothing was recorded in it, so it can't count as bad."""
     out, run = [], None
     for t, bad in times_flags:
+        if bad and run is not None and t - run[1] > step:
+            out.append(tuple(run))
+            run = None
         if bad and run is None:
             run = [t, t + step]
         elif bad:
@@ -235,14 +239,24 @@ def snap_cluster(start, end):
 
 
 def snap_nodes(start, end):
-    """{node: {'down': [(from, to)], 'reboots': [t]}} from the snapshots."""
-    out = defaultdict(lambda: {"down": [], "reboots": []})
-    rows = db.query("select t, node, online, uptime from snap_node where t >= ? and t < ? order by node, t", start, end)
+    """{node: {'down': [(from, to)], 'stale': [(from, to)], 'reboots': [t]}} from the snapshots.
+
+    snap_node.online is the node's status in /cluster/resources, which pvestatd feeds: a node whose pvestatd
+    hangs (on an unreachable storage, say) shows as offline there while corosync still counts it as a member.
+    So a round where every node was a cluster member counts as stale stats, not as the node being down."""
+    out = defaultdict(lambda: {"down": [], "stale": [], "reboots": []})
+    rows = db.query("select n.t, n.node, n.online, n.uptime, c.nodes_online, c.nodes_total from snap_node n "
+                    "left join snap_cluster c on c.t = n.t where n.t >= ? and n.t < ? order by n.node, n.t", start, end)
     by = defaultdict(list)
     for r in rows:
         by[r["node"]].append(r)
+
+    def member(r):
+        return bool(r["nodes_total"]) and r["nodes_online"] == r["nodes_total"]
+
     for node, rs in by.items():
-        out[node]["down"] = intervals([(r["t"], not r["online"]) for r in rs])
+        out[node]["down"] = intervals([(r["t"], not r["online"] and not member(r)) for r in rs])
+        out[node]["stale"] = intervals([(r["t"], not r["online"] and member(r)) for r in rs])
         for a, b in zip(rs, rs[1:], strict=False):
             if a["uptime"] and b["uptime"] is not None and b["online"] and b["uptime"] < a["uptime"]:
                 out[node]["reboots"].append(b["t"] - b["uptime"])
@@ -457,6 +471,7 @@ def collect(S, start, end, settings, full=True, now=None, kind=None, on=None):
             "pve": _pve_version((st or {}).get("pveversion")),
             "kernel": kr, "kernel_new": kn if kn and kr and kernel_key(kn) > kernel_key(kr) else None,
             "down": sn[name]["down"] if name in sn else [],
+            "stale": sn[name]["stale"] if name in sn else [],
             "reboots": [t for t in (sn[name]["reboots"] if name in sn else []) if s_ <= t < e_],
             "heat": heat_cells(avg, start, end),
             "disks": [],
@@ -468,6 +483,7 @@ def collect(S, start, end, settings, full=True, now=None, kind=None, on=None):
         if nd["uptime"] and not nd["reboots"] and s_ <= now - nd["uptime"] < e_:
             nd["reboots"] = [int(now - nd["uptime"])]
         nd["down_s"] = sum(b - a for a, b in nd["down"])
+        nd["stale_s"] = sum(b - a for a, b in nd["stale"])
         nodes.append(nd)
     d["nodes"] = nodes
 
@@ -879,6 +895,10 @@ def collect_health(S, nodes, stores_res, storage_cfg, sc, d, s_, e_, now):
         else:
             h.append(("nodes", what, f"{len(nodes)} of {len(nodes)}" + (" all period" if cov >= 0.95 else ""),
                       "ok"))
+    stale = [n for n in nodes if n["stale"]]
+    if stale:
+        h.append(("stats", "Node stats", ", ".join(f"{n['name']} silent {fmt_minutes(n['stale_s'] / 60)}" for n in stale),
+                  "warn"))
     if d.get("unreachable"):
         mins = sum(b - a for a, b in d["unreachable"]) / 60
         h.append(("reach", "Reachable from the reporter", f"no answer for {fmt_minutes(mins)}", "warn"))
