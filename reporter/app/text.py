@@ -13,6 +13,7 @@ from collections import Counter
 from . import config
 
 LOG_REPEAT = 20  # the same error this often in a period gets a line on the front page
+NIC_FLAPS = 3  # a network port going down this often in a period gets a line on the front page
 MEM_WARN = 85  # a node's memory peak worth a line on the front page, and advice on the capacity page
 
 DAY = 86400
@@ -526,11 +527,19 @@ def attention(d, v, word, this, warn_pct):
             add("bad", "backups", f"{plural(nf, 'backup-server job')} failed ({kinds})", f"{nf} PBS jobs failed")
     elif pbs and pbs.get("error"):
         add("warn", "backups", "The backup server couldn't be reached", "PBS not reachable")
-    covered = re.compile(r"replication job error|__replicate_|link: \d+ is down", re.I)  # other sections cover these
+    for o in (d.get("nic_downs") or [])[:2]:
+        if o["count"] >= NIC_FLAPS:
+            busy = f", {o['day_count']} of them on {o['day']}" if o["day_count"] < o["count"] else f", all on {o['day']}"
+            add("warn", "health", f"Network port {o['nic']} on {o['node']} went down {times(o['count'])}{busy}: "
+                "check the cable, the switch port and the NIC", f"{o['nic']} on {o['node']} down {o['count']}×",
+                o["day"], o["first"], plain=f"A network connection on server {o['node']} kept dropping ({times(o['count'])})")
+    covered = re.compile(r"replication job error|__replicate_|link: \d+ is down|Link is down", re.I)  # covered elsewhere
     for g in d.get("logs") or []:
         if g["count"] >= LOG_REPEAT and not covered.search(g["message"]):
             msg = re.sub(r"\s+", " ", g["message"]).strip()
-            head = msg.split(" - ")[0][:34].rstrip(" :;,")
+            head = msg.split(" - ")[0]
+            head = head if len(head) <= 34 else head[:34].rsplit(" ", 1)[0]
+            head = head.rstrip(" :;,")
             add("warn", "health", f"{g['unit'] or 'A service'} on {g['node']} logged the same error {times(g['count'])}: "
                 f"{msg[:110]}", f"{head} ×{g['count']}", when(g["first"], "%a %H:%M"), g["first"],
                 plain=f"Server {g['node']} kept logging the same error ({times(g['count'])})")

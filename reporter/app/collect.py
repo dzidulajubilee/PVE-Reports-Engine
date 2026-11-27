@@ -385,6 +385,25 @@ def replication_failures(start, end):
     return out
 
 
+NIC_DOWN = re.compile(r"\b(?P<nic>(?:en|eth|eno|ens|enp|bond|vmbr)[\w.-]*): (?:NIC )?Link is down", re.I)
+
+
+def nic_link_downs(start, end):
+    """[{node, nic, count, day, day_count, first}] network ports the kernel logged going down, most first."""
+    out = {}
+    for r in db.query("select t, node, message from logs where t >= ? and t < ? and message like '%Link is down%' "
+                      "order by t", start, end):
+        m = NIC_DOWN.search(r["message"])
+        if m:
+            o = out.setdefault((r["node"], m["nic"]), {"node": r["node"], "nic": m["nic"], "count": 0, "first": r["t"],
+                                                       "days": Counter()})
+            o["count"] += 1
+            o["days"][dt.datetime.fromtimestamp(r["t"], config.TZ).strftime("%a %-d %b")] += 1
+    for o in out.values():
+        o["day"], o["day_count"] = o.pop("days").most_common(1)[0]
+    return sorted(out.values(), key=lambda o: -o["count"])
+
+
 def logs_between(start, end, limit=20, skip=None):
     """Warnings and errors from the collected logs, the same message on the same node counted once. Lines
     matching skip are left out: another section already accounts for them."""
@@ -535,6 +554,7 @@ def collect(S, start, end, settings, full=True, now=None, kind=None, on=None):
 
     # ---- health
     d["repl_failures"] = replication_failures(s_, e_)
+    d["nic_downs"] = nic_link_downs(s_, e_)
     d["health"] = collect_health(S, nodes, stores_res, storage_cfg, sc, d, s_, e_, now)
     repl_on = on is None or "replication" in on
     d["logs"], d["log_lines"] = logs_between(s_, e_, skip=REPL_LINE if repl_on and d["repl_failures"] else None)

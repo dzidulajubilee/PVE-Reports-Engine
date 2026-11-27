@@ -7,6 +7,7 @@ from app.collect import (
     buckets,
     intervals,
     newest_kernel,
+    nic_link_downs,
     parse_vzdump,
     plain_reason,
     regression,
@@ -131,6 +132,19 @@ def test_replication_failures_come_from_the_logs():
     assert f["202-1"]["failed"] == 1 and "ssh to the target errors" in f["202-1"]["reasons"]
     assert f["203-0"] == {"failed": 0, "cleanup": 1, "reasons": {}, "last": 0}
     assert len(f) == 3
+
+
+def test_network_ports_going_down_are_counted_per_node_and_port():
+    t0 = int(dt.datetime(2026, 1, 26, 9, tzinfo=TZ).timestamp())
+    with db.tx() as c:
+        for i in range(5):
+            c.execute("insert into logs (t, source, node, level, message) values (?, 'journal', 'hv-01', 'warning', ?)",
+                      (t0 + i * 60 + (86400 if i == 4 else 0), "igb 0000:03:00.0 enp3s0: Link is down"))
+        c.execute("insert into logs (t, source, node, level, message) values (?, 'journal', 'hv-02', 'warning', ?)",
+                  (t0, "e1000e 0000:00:1f.6 enp0s31f6: NIC Link is Down"))
+    out = nic_link_downs(t0, t0 + 2 * 86400)
+    assert [(o["node"], o["nic"], o["count"], o["day_count"]) for o in out] == [("hv-01", "enp3s0", 5, 4),
+                                                                                ("hv-02", "enp0s31f6", 1, 1)]
 
 
 def test_backfill_reads_past_journals_once():
