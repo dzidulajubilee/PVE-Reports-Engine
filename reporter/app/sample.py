@@ -336,7 +336,8 @@ def add_extras(d, size):
                                      for k, g in enumerate(d["guests"]["list"])}}
     d["x_replication"] = [{"id": f"{110 + k}-0", "guest": 110 + k, "name": names[k % len(names)], "source": "hv-02",
                            "target": "hv-03", "schedule": "*/15", "last_sync": e_ - 900, "duration": 31.2,
-                           "fail_count": 1 if k == 0 else 0, "error": ""} for k in range(reps)]
+                           "fail_count": 1 if k == 0 else 0, "error": "", "failed": 3 if k in (0, 1) else 0,
+                           "cleanup": 2 if k in (1, 2) else 0} for k in range(reps)]
     d["x_pools"] = {"pools": [{"pool": p, "guests": 8, "running": 7, "vcpu": 36, "ram": 96 * GIB, "disk": 2.4e12, "cpu": 21.0,
                                "backups_ok": 49, "backups_failed": 1} for p in (["IT", "Finance", "(no pool)"] * (6 if big else 1))],
                     "tags": [("prod", 11), ("db", 2), ("web", 3)], "used": True}

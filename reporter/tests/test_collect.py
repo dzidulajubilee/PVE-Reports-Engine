@@ -10,6 +10,7 @@ from app.collect import (
     parse_vzdump,
     plain_reason,
     regression,
+    replication_failures,
     snap_guests,
     snap_nodes,
     snapshot_coverage,
@@ -107,6 +108,29 @@ def test_a_link_dropping_on_every_node_is_one_outage():
     assert len(out) == 2
     assert out[0]["every_node"] and out[0]["net"] == "10.9.8.x" and out[0]["others"] == ["1"] and out[0]["pairs"] == 2
     assert not out[1]["every_node"] and out[1]["seen_by"] == ["hv-03"]
+
+
+def test_replication_failures_come_from_the_logs():
+    t0 = int(dt.datetime(2026, 1, 19, tzinfo=TZ).timestamp())
+    lines = [
+        "201-0: got unexpected replication job error - command 'zfs snapshot tank/vm-201-disk-0@__replicate_201-0_1700__' "
+        "failed: got timeout",
+        "201-0: got unexpected replication job error - command 'zfs snapshot tank/vm-201-disk-0@__replicate_201-0_1800__' "
+        "failed: got timeout",
+        "202-1: got unexpected replication job error - command '/usr/bin/ssh -e none -o 'BatchMode=yes' root@192.0.2.9' "
+        "failed: exit code 255",
+        "command 'zfs destroy tank/vm-203-disk-0@__replicate_203-0_1900__' failed: got timeout",
+        "some other error",
+    ]
+    with db.tx() as c:
+        for i, m in enumerate(lines):
+            c.execute("insert into logs (t, source, node, level, message) values (?, 'journal', 'hv-01', 'error', ?)",
+                      (t0 + i * 60, m))
+    f = replication_failures(t0, t0 + 3600)
+    assert f["201-0"]["failed"] == 2 and f["201-0"]["reasons"].most_common(1)[0][0] == "zfs snapshot timeouts"
+    assert f["202-1"]["failed"] == 1 and "ssh to the target errors" in f["202-1"]["reasons"]
+    assert f["203-0"] == {"failed": 0, "cleanup": 1, "reasons": {}, "last": 0}
+    assert len(f) == 3
 
 
 def test_backfill_reads_past_journals_once():

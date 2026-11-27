@@ -265,9 +265,10 @@
   {% if "replication" in on and X.replication %}
   <section class="{{ 'flow' if X.replication|length > 8 else 'keep' }}">
     {{ ptitle(25, "Replication", "h3", "h3") }}
-    <table class="t"><thead><tr><th>Guest</th><th>From → to</th><th>Schedule</th><th class="r">Last sync</th><th class="r">Took</th></tr></thead>
-    <tbody>{% for r in X.replication %}<tr><td class="name"><span class="id">{{ r.guest }}</span>{{ r.name }}</td><td class="nowrap">{{ r.source }} → {{ r.target }}</td><td class="muted">{{ r.schedule }}</td><td class="r nowrap {{ 't-bad' if r.fail_count }}">{{ r.last_text }}{% if r.fail_count %} · {{ r.fail_count }} failed{% endif %}</td><td class="r">{{ r.dur_text }}</td></tr>{% endfor %}</tbody></table>
-    {% if X.replication_more %}<p class="note">{{ X.replication_more }} more jobs, all in sync</p>{% endif %}
+    <table class="t"><thead><tr><th>Guest</th><th>From → to</th><th>Schedule</th><th class="r">Last sync</th><th class="r">Took</th>{% if X.replication_logged %}<th class="r">Failed</th>{% endif %}</tr></thead>
+    <tbody>{% for r in X.replication %}<tr><td class="name"><span class="id">{{ r.guest }}</span>{{ r.name }}</td><td class="nowrap">{{ r.source }} → {{ r.target }}</td><td class="muted">{{ r.schedule }}</td><td class="r nowrap {{ 't-bad' if r.fail_count }}">{{ r.last_text }}{% if r.fail_count %} · {{ r.fail_count }} failed{% endif %}</td><td class="r">{{ r.dur_text }}</td>{% if X.replication_logged %}<td class="r nowrap {{ 't-warn' if r.failed }}">{{ (r.failed ~ "×") if r.failed else "–" }}</td>{% endif %}</tr>{% endfor %}</tbody></table>
+    {% if X.replication_cleanup %}<p class="note">Synced, but couldn't delete the previous replication snapshot: {{ X.replication_cleanup }}</p>{% endif %}
+    {% if X.replication_more %}<p class="note">{{ X.replication_more }} more jobs{{ ", all in sync" if X.replication_more_clean }}</p>{% endif %}
   </section>
   {% endif %}
   {% if "health" in on and v.health %}
@@ -281,7 +282,7 @@
   </section>
   {% endif %}
   {% if "certificates" in on and X.certs %}
-  <section class="keep">
+  <section class="{{ 'flow' if X.certs|length > 8 else 'keep' }}">
     {{ ptitle(26, "Certificates", "h3", "h3") }}
     <table class="t"><thead><tr><th>Where</th><th>Certificate</th><th class="r">Expires</th><th class="r">Left</th></tr></thead>
     <tbody>{% for c in X.certs %}<tr><td>{{ nm(c.node) }}</td><td class="muted">{{ "cluster CA" if c.what == "ca" else c.name }}{% if c.acme %} · renews itself{% endif %}</td><td class="r nowrap">{{ c.until_text }}</td><td class="r nowrap {{ 't-' ~ c.tone if c.tone }}">{{ "expired" if c.days < 0 else c.days ~ " days" }}</td></tr>{% endfor %}</tbody></table>

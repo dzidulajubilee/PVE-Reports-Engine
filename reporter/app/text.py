@@ -7,6 +7,7 @@ says "servers" and "systems" instead of nodes and guests.
 
 import datetime as dt
 import math
+from collections import Counter
 
 from . import config
 
@@ -475,6 +476,15 @@ def attention(d, v, word, this, warn_pct):
     for r in b.get("verify_failed", [])[:2]:
         add("bad", "backups", f"The latest backup of {r['name']} failed verification", f"{r['name']} backup unverified")
     for h in d["health"]:
+        if h["key"] == "replication" and h["tone"] == "warn":  # failed during the period, every job in sync now
+            failed = {j: f for j, f in (d.get("repl_failures") or {}).items() if f["failed"]}
+            n = sum(f["failed"] for f in failed.values())
+            why = sum((f["reasons"] for f in failed.values()), Counter()).most_common(1)
+            why = f", mostly {why[0][0]}" if why else ""
+            add("warn", "health", f"Replication failed {times(n)} on {plural(len(failed), 'job')} {this}{why}; "
+                "every job has synced since", f"replication failed {n}× on {len(failed)} jobs",
+                plain=f"Copies between servers failed {times(n)} {this} but have all caught up since")
+            continue
         if h["key"] in ("zfs", "ceph", "disks", "ha", "replication", "services") and h["tone"] in ("bad", "warn"):
             label = {"zfs": "ZFS", "ceph": "Ceph", "disks": "Disks", "ha": "HA", "replication": "Replication",
                      "services": "Services"}[h["key"]]

@@ -58,7 +58,7 @@ def collect_extras(S, d, ctx, on):
     if "backup_coverage" in on:
         d["x_backup_jobs"] = backup_jobs(S, names)
     if "replication" in on:
-        d["x_replication"] = replication(S, online, names)
+        d["x_replication"] = replication(S, online, names, d.get("repl_failures") or {})
     if "pools" in on:
         d["x_pools"] = pools(d)
     if "cluster_net" in on and d.get("topology", {}).get("cluster"):
@@ -213,15 +213,18 @@ def backup_jobs(S, names):
     return {"jobs": out, "excluded": unique, "points": points}
 
 
-def replication(S, online, names):
+def replication(S, online, names, fails):
+    """Each job's state now, and how often it failed or left its old snapshot behind in the period (from the logs)."""
     rows = []
     for n in online:
         for r in S.get(f"/nodes/{n}/replication") or []:
             rows.append({"id": r.get("id"), "guest": r.get("guest"), "name": names.get(r.get("guest"), ""),
                          "source": r.get("source") or n, "target": r.get("target"), "schedule": r.get("schedule"),
                          "last_sync": r.get("last_sync"), "duration": r.get("duration"),
-                         "fail_count": r.get("fail_count") or 0, "error": (r.get("error") or "")[:160]})
-    return sorted(rows, key=lambda r: (-(r["fail_count"]), r["last_sync"] or 0))
+                         "fail_count": r.get("fail_count") or 0, "error": (r.get("error") or "")[:160],
+                         "failed": (fails.get(r.get("id")) or {}).get("failed", 0),
+                         "cleanup": (fails.get(r.get("id")) or {}).get("cleanup", 0)})
+    return sorted(rows, key=lambda r: (-r["fail_count"], -r["failed"], -r["cleanup"], r["last_sync"] or 0))
 
 
 def pools(d):
@@ -434,6 +437,11 @@ def view_extras(d, v, warn_pct, when, fbytes, fmem, fpct, fduration, join, plura
                              "dur_text": fduration(r["duration"]), "tone": "bad" if r["fail_count"] else ""}
                             for r in d["x_replication"][:20]]
         x["replication_more"] = max(0, len(d["x_replication"]) - 20)
+        x["replication_more_clean"] = not any(r["fail_count"] or r["failed"] or r["cleanup"] for r in d["x_replication"][20:])
+        x["replication_logged"] = any(r["failed"] for r in d["x_replication"])
+        cl = sorted((r for r in d["x_replication"] if r["cleanup"]), key=lambda r: -r["cleanup"])
+        x["replication_cleanup"] = (join([f"{r['id']} {r['cleanup']}×" for r in cl[:8]])
+                                    + (f" and {len(cl) - 8} more jobs" if len(cl) > 8 else "")) if cl else ""
     nodes = d.get("nodes") or []
     if any(n.get("net_in") is not None for n in nodes) and "network" in v["_on"]:
         x["network"] = [{"name": n["name"], "in": fbytes(n.get("net_in")), "out": fbytes(n.get("net_out")),

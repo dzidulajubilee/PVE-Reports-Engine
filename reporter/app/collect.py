@@ -8,7 +8,7 @@ import datetime as dt
 import math
 import re
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from . import config, db
 
@@ -351,10 +351,47 @@ def unreachable_between(start, end):
     return intervals([(r["t"], True) for r in rows]) if rows else []
 
 
-def logs_between(start, end, limit=20):
-    """Warnings and errors from the collected logs, the same message on the same node counted once."""
+REPL_JOB_ERR = re.compile(r"(?P<job>\d+-\d+): got unexpected replication job error - command '(?P<cmd>[^']*)")
+REPL_CLEANUP = re.compile(r"zfs destroy \S*__replicate_(?P<job>\d+-\d+)_\d+__")
+REPL_LINE = re.compile(r"replication job error|__replicate_\d+-\d+_")
+
+
+def repl_reason(cmd, message):
+    """A short name for why a replication run failed, from the command it ran."""
+    what = ("zfs snapshot" if "zfs snapshot" in cmd else "ssh to the target" if "ssh" in cmd else
+            " ".join(cmd.split("/")[-1].split()[:2]) or "a command")
+    return f"{what} timeouts" if "timeout" in message.lower() else f"{what} errors"
+
+
+def replication_failures(start, end):
+    """{job id: {'failed': n, 'cleanup': n, 'reasons': Counter, 'last': t}} from the logged replication errors.
+
+    Proxmox clears a job's fail count once it syncs again, so the logs are the only record of a week's failures.
+    'failed' runs didn't sync; 'cleanup' runs synced but couldn't delete the previous replication snapshot."""
+    out = {}
+    for r in db.query("select t, message from logs where t >= ? and t < ? and (message like '%replication job error%' "
+                      "or message like '%__replicate_%') order by t", start, end):
+        m = REPL_JOB_ERR.search(r["message"])
+        c = None if m and "zfs destroy" not in m["cmd"] else REPL_CLEANUP.search(r["message"])
+        if not m and not c:
+            continue
+        j = out.setdefault((c or m)["job"], {"failed": 0, "cleanup": 0, "reasons": Counter(), "last": 0})
+        if c:
+            j["cleanup"] += 1
+        else:
+            j["failed"] += 1
+            j["reasons"][repl_reason(m["cmd"], r["message"])] += 1
+            j["last"] = r["t"]
+    return out
+
+
+def logs_between(start, end, limit=20, skip=None):
+    """Warnings and errors from the collected logs, the same message on the same node counted once. Lines
+    matching skip are left out: another section already accounts for them."""
     rows = db.query("select t, source, node, level, unit, message from logs where t >= ? and t < ? and level != 'info' "
                     "order by t", start, end)
+    if skip:
+        rows = [r for r in rows if not skip.search(r["message"])]
     groups = {}
     for r in rows:
         norm = re.sub(r"\d+", "#", r["message"])[:120]
@@ -497,8 +534,10 @@ def collect(S, start, end, settings, full=True, now=None, kind=None, on=None):
     d["snapshots"] = collect_snapshots(S, guests_res, now, settings["general"].get("snapshot_days", 30))
 
     # ---- health
+    d["repl_failures"] = replication_failures(s_, e_)
     d["health"] = collect_health(S, nodes, stores_res, storage_cfg, sc, d, s_, e_, now)
-    d["logs"], d["log_lines"] = logs_between(s_, e_)
+    repl_on = on is None or "replication" in on
+    d["logs"], d["log_lines"] = logs_between(s_, e_, skip=REPL_LINE if repl_on and d["repl_failures"] else None)
     d["logs_collected"] = db.one("select count(*) as n from logs")["n"] > 0
     lf = db.get_state("logs_from")
     d["logs_from"] = int(lf) if lf and int(lf) > s_ else None  # logs start inside the period
@@ -1005,9 +1044,13 @@ def collect_health(S, nodes, stores_res, storage_cfg, sc, d, s_, e_, now):
             jobs += 1
             if r.get("fail_count") or r.get("error"):
                 failing_rep.append(r.get("id"))
-    if jobs:
-        h.append(("replication", "Replication", f"{jobs} jobs in sync" if not failing_rep else
-                  f"{len(failing_rep)} of {jobs} jobs failing", "ok" if not failing_rep else "bad"))
+    failed_before = [j for j, f in (d.get("repl_failures") or {}).items() if f["failed"]]
+    if jobs and failing_rep:
+        h.append(("replication", "Replication", f"{len(failing_rep)} of {jobs} jobs failing", "bad"))
+    elif jobs and failed_before:
+        h.append(("replication", "Replication", f"{len(failed_before)} of {jobs} failed at times, all in sync now", "warn"))
+    elif jobs:
+        h.append(("replication", "Replication", f"{jobs} jobs in sync", "ok"))
 
     reboot = [n["name"] for n in nodes if n["reboot"]]
     if any(n["kernel"] for n in nodes):
