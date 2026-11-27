@@ -376,6 +376,11 @@ def node_rrd_extras(avg, mx):
 # ---------------------------------------------------------------- the view
 
 
+def hot_pressure(p):
+    """(average, peak) share of time work waited: worth flagging when it's often or, at a busy moment, nearly always."""
+    return bool(p) and ((p[0] or 0) >= 10 or (p[1] or 0) >= 90)
+
+
 def view_extras(d, v, warn_pct, when, fbytes, fmem, fpct, fduration, join, plural):
     """Ready-made rows for the optional sections, and their Needs attention lines."""
     x, att = {}, []
@@ -456,10 +461,10 @@ def view_extras(d, v, warn_pct, when, fbytes, fmem, fpct, fduration, join, plura
             p = n["pressure"].get(k)
             return f"{p[0]:.1f}% · {p[1]:.0f}%" if p else "–"
         x["pressure"] = [{"name": n["name"], "cpu": pr(n, "cpu"), "mem": pr(n, "mem"), "io": pr(n, "io"),
-                          "hot": any((n["pressure"].get(k) or (0, 0))[0] >= 10 for k in ("cpu", "mem", "io"))} for n in nodes]
+                          "hot": any(hot_pressure(n["pressure"].get(k)) for k in ("cpu", "mem", "io"))} for n in nodes]
         for k, what in (("io", "Disk I/O"), ("mem", "Memory"), ("cpu", "CPU")):
             hot = sorted(((n["name"], *n["pressure"][k]) for n in nodes if n["pressure"].get(k)
-                          and (n["pressure"][k][0] >= 10 or (n["pressure"][k][1] or 0) >= 90)), key=lambda h: -h[2])
+                          and hot_pressure(n["pressure"][k])), key=lambda h: -h[2])
             if hot:
                 avg = max(h[1] for h in hot)
                 att.append(("warn", "capacity", f"{what} pressure peaked at "
