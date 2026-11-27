@@ -14,6 +14,9 @@ from . import config
 
 LOG_REPEAT = 20  # the same error this often in a period gets a line on the front page
 NIC_FLAPS = 3  # a network port going down this often in a period gets a line on the front page
+# how serious an item is within its colour, lower first: faults in the cluster and its network, then gaps in
+# backups and replication, then room running out, then one guest's trouble and routine upkeep
+RANK = {"availability": 0, "health": 1, "backups": 1, "capacity": 2, "maintenance": 3}
 MEM_WARN = 85  # a node's memory peak worth a line on the front page, and advice on the capacity page
 
 DAY = 86400
@@ -294,10 +297,10 @@ def view(d, p, kind, settings, on=None):
     from .extras import view_extras
 
     v["x"], extra_att = view_extras(d, v, warn_pct, when, fbytes, fmem, fpct, fduration, join, plural)
-    for level, area, text, short in extra_att:
+    for level, area, text, short, *rank in extra_att:
         v["attention"].append({"level": level, "area": area, "text": text, "short": short, "aside": "", "t": d["end"] - 1,
-                               "ledger": text, "plain": text, "head": short})
-    v["attention"].sort(key=lambda a: a["level"] != "bad")
+                               "ledger": text, "plain": text, "head": short, "rank": rank[0] if rank else RANK[area]})
+    v["attention"].sort(key=lambda a: (a["level"] != "bad", a["rank"] if a["level"] == "warn" else 0))
     v["bad"] = [a for a in v["attention"] if a["level"] == "bad"]
     v["warn"] = [a for a in v["attention"] if a["level"] == "warn"]
     v["att_top"], v["att_more"] = v["attention"][:4], v["attention"][4:]
@@ -400,9 +403,10 @@ def attention(d, v, word, this, warn_pct):
     """Only what is actually wrong or unusual, most serious first: what happened, where and how much."""
     out = []
 
-    def add(level, area, text, short, aside="", t=None, ledger=None, plain=None, head=None):
+    def add(level, area, text, short, aside="", t=None, ledger=None, plain=None, head=None, rank=None):
         out.append({"level": level, "area": area, "text": text, "short": short, "aside": aside, "t": t,
-                    "ledger": ledger or text, "plain": plain or text, "head": head or short})
+                    "ledger": ledger or text, "plain": plain or text, "head": head or short,
+                    "rank": RANK[area] if rank is None else rank})
 
     if d["quorum_lost"]:
         mins = sum(b - a for a, b in d["quorum_lost"]) / 60
@@ -499,7 +503,7 @@ def attention(d, v, word, this, warn_pct):
     for x in g["restarted"][:3]:
         add("warn", "availability", f"{x['name']} restarted {times(len(x['restarts']))} on its own",
             f"{x['name']} restarted {times(len(x['restarts']))}", join([when(t, "%a %H:%M") for t in x["restarts"][:2]]),
-            x["restarts"][0], plain=f"System {x['name']} restarted unexpectedly {times(len(x['restarts']))}")
+            x["restarts"][0], plain=f"System {x['name']} restarted unexpectedly {times(len(x['restarts']))}", rank=3)
     reboot = [n["name"] for n in d["nodes"] if n["reboot"]]
     if reboot:
         kn = next(n["kernel_new"] for n in d["nodes"] if n["reboot"])
@@ -532,7 +536,7 @@ def attention(d, v, word, this, warn_pct):
             busy = f", {o['day_count']} of them on {o['day']}" if o["day_count"] < o["count"] else f", all on {o['day']}"
             add("warn", "health", f"Network port {o['nic']} on {o['node']} went down {times(o['count'])}{busy}: "
                 "check the cable, the switch port and the NIC", f"{o['nic']} on {o['node']} down {o['count']}×",
-                o["day"], o["first"], plain=f"A network connection on server {o['node']} kept dropping ({times(o['count'])})")
+                o["day"], o["first"], plain=f"A network connection on server {o['node']} kept dropping ({times(o['count'])})", rank=0)
     covered = re.compile(r"replication job error|__replicate_|link: \d+ is down|Link is down", re.I)  # covered elsewhere
     for g in d.get("logs") or []:
         if g["count"] >= LOG_REPEAT and not covered.search(g["message"]):

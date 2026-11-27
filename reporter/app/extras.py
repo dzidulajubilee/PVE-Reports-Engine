@@ -420,7 +420,7 @@ def view_extras(d, v, warn_pct, when, fbytes, fmem, fpct, fduration, join, plura
         for r in sec["logins"][:2]:
             if r["count"] >= 10:
                 att.append(("warn", "health", f"{r['count']} failed sign-ins as {r['user']} from {r['rhost']}",
-                            f"{r['count']} failed sign-ins ({r['user']})"))
+                            f"{r['count']} failed sign-ins ({r['user']})", 2))
     if d.get("x_backup_jobs") is not None:
         bj = d["x_backup_jobs"]
         rows = d["backups"].get("rows", [])
@@ -490,7 +490,7 @@ def view_extras(d, v, warn_pct, when, fbytes, fmem, fpct, fduration, join, plura
                 text = (f"Cluster link {o['link']}{net} dropped between {plural(o['pairs'], 'pair')} of nodes {at} "
                         f"(logged by {join(o['seen_by'])}){spare}")
                 short = f"link {o['link']} down {when(o['t'], '%a %H:%M')}"
-            att.append(("warn", "health", text, short))
+            att.append(("warn", "health", text, short, 0 if o["every_node"] else 1))
     if d.get("x_storage_detail") is not None:
         sd = d["x_storage_detail"]
         x["storage_detail"] = sd if (sd["lvm"] or sd["zfs"] or sd["ceph"]) else None
