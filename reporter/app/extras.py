@@ -440,8 +440,8 @@ def view_extras(d, v, warn_pct, when, fbytes, fmem, fpct, fduration, join, plura
         x["replication_more_clean"] = not any(r["fail_count"] or r["failed"] or r["cleanup"] for r in d["x_replication"][20:])
         x["replication_logged"] = any(r["failed"] for r in d["x_replication"])
         cl = sorted((r for r in d["x_replication"] if r["cleanup"]), key=lambda r: -r["cleanup"])
-        x["replication_cleanup"] = (join([f"{r['id']} {r['cleanup']}×" for r in cl[:8]])
-                                    + (f" and {plural(len(cl) - 8, 'more job')}" if len(cl) > 8 else "")) if cl else ""
+        bits = [f"{r['id']} {r['cleanup']}×" for r in cl[:8]] + ([plural(len(cl) - 8, "more job")] if len(cl) > 8 else [])
+        x["replication_cleanup"] = join(bits) if cl else ""
     nodes = d.get("nodes") or []
     if any(n.get("net_in") is not None for n in nodes) and "network" in v["_on"]:
         x["network"] = [{"name": n["name"], "in": fbytes(n.get("net_in")), "out": fbytes(n.get("net_out")),
