@@ -312,7 +312,7 @@
   <section class="{{ 'flow' if X.tasks|length > 8 else 'keep' }}">
     {{ ptitle(29, "Failed tasks", "h3", "h3") }}
     {% if X.tasks %}
-    <table class="t"><tbody>{% for t in X.tasks %}<tr><td class="mono small muted nowrap when">{{ t.when }}</td><td class="name">{{ t.what }}{% if t.guest %} · {{ t.guest }}{% endif %}</td><td class="small t-bad name">{{ t.status[:90] }}</td><td class="r mono small muted nowrap">{{ t.user }}</td></tr>{% endfor %}</tbody></table>
+    <table class="t"><tbody>{% for t in X.tasks %}<tr><td class="mono small muted nowrap when">{{ t.when }}</td><td class="name">{{ t.what }}{% if t.guest %} · {{ t.guest }}{% endif %}</td><td class="small t-bad name msg">{{ t.status[:90] }}</td><td class="r mono small muted nowrap">{{ t.user }}</td></tr>{% endfor %}</tbody></table>
     {% if X.tasks_more %}<p class="note">{{ X.tasks_more }} more</p>{% endif %}
     {% else %}<p class="note">No task failed {{ v.this }}, apart from any backups listed above</p>{% endif %}
   </section>
@@ -322,7 +322,7 @@
     {{ ptitle(18, "Errors in the logs", "h3", "h3") }}
     <p class="sub">Warnings and errors from node journals and the cluster log, the same message counted once{% if d.logs_from %}. Logs start {{ v.logs_from_text }}{% endif %}</p>
     <table class="t">
-      <tbody>{% for l in v.logs %}<tr><td class="mono small muted nowrap when">{{ l.when }}</td><td class="mono small nowrap">{{ l.node }} {{ l.unit }}</td><td class="{{ 't-bad' if l.level == 'error' }} small">{{ l.message[:110] }}{% if l.count > 1 %} <span class="muted">×{{ l.count }}</span>{% endif %}</td></tr>{% endfor %}</tbody>
+      <tbody>{% for l in v.logs %}<tr><td class="mono small muted nowrap when">{{ l.when }}</td><td class="mono small nowrap">{{ l.node }} {{ l.unit }}</td><td class="{{ 't-bad' if l.level == 'error' }} small msg">{{ l.message[:110] }}{% if l.count > 1 %} <span class="muted">×{{ l.count }}</span>{% endif %}</td></tr>{% endfor %}</tbody>
     </table>
   </section>
   {% endif %}

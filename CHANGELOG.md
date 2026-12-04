@@ -23,6 +23,8 @@
 - Storage that is enabled but not available is shown and flagged instead of left out.
 
 ### Fixed
+- Errors in the logs and Failed tasks: a long message with no spaces, such as a task ID, no longer pushes the table
+  past the right margin and cuts its text off; it wraps inside its column. The sample data now includes such a line.
 - A node counted as down only when it left the cluster or restarted, not when its status in
   /cluster/resources went stale.
 - "No answer" and other stretches built from 5-minute rounds no longer run across gaps between them: two short

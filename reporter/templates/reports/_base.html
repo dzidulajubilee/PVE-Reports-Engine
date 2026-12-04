@@ -54,6 +54,9 @@ tr, li { break-inside: avoid; }
 .c { text-align: center; }
 .nowrap { white-space: nowrap; }
 .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* log messages and task errors can hold long strings without spaces (a task's UPID, a path): break them
+   anywhere rather than let the table run past the page */
+.msg { overflow-wrap: anywhere; }
 .led { display: inline-block; width: 12px; height: 8px; border-radius: 2px; vertical-align: 0; }
 .led.ok { background: {{ ok }}; } .led.warn { background: {{ warn }}; } .led.bad, .led.fail { background: {{ bad }}; }
 .led.none { background: transparent; border: 1px dashed #737373; width: 10px; height: 6px; }

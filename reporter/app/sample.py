@@ -197,6 +197,14 @@ def typical(kind="weekly"):
          "message": "ERROR: Backup of VM 140 failed - no space left on device", "count": 2, "first": T(3, 3, 18)},
         {"t": T(5, 9, 0), "source": "journal", "node": "hv-01", "level": "warning", "unit": "corosync",
          "message": "[KNET  ] link: host: 2 link: 0 is down", "count": 1, "first": T(5, 9, 0)},
+        # as long as real ones get (the report cuts them at 110 characters): the table must still fit the page
+        {"t": T(5, 22, 16), "source": "journal", "node": "hv-01", "level": "error", "unit": "pveproxy",
+         "message": "guest-fsfreeze-thaw problems - Agent error: couldn't hold writes: fsfreeze is limited up to 10 seconds: "
+                    "(timeout after 10 s)", "count": 17, "first": T(1, 22, 16)},
+        # a task ID has no spaces to break at
+        {"t": T(6, 9, 12), "source": "journal", "node": "hv-01", "level": "error", "unit": "pvedaemon",
+         "message": "end task UPID:hv-01:000A1B2C:00C0FFEE:65F0A1B2:vncproxy:150:someone.long@pve: command "
+                    "'/usr/bin/termproxy 5900", "count": 1, "first": T(6, 9, 12)},
     ]
     d = {"start": s_, "end": e_, "days": round((e_ - s_) / DAY), "buckets": bks, "coverage": 1.0, "now": e_ + 3600,
          "topology": {"cluster": True, "nodes": 3, "shared": True, "node_ips": {}},
@@ -315,7 +323,10 @@ def add_extras(d, size):
     reps = 40 if big else 3
     names = [g["name"] for g in d["guests"]["list"]]
     d["x_tasks"] = [{"t": d["start"] + k * 7000, "node": "hv-02", "what": "VM migration", "guest": f"{110 + k} {names[k % len(names)]}",
-                     "user": "ops@pve", "status": "migration aborted: target node hv-03 is not online"} for k in range(30 if big else 2)]
+                     "user": "ops@pve", "status": "migration aborted: target node hv-03 is not online"} for k in range(30 if big else 2)] + [
+        {"t": d["start"] + 9000, "node": "hv-01", "what": "vncproxy", "guest": "150 monitoring", "user": "someone.long@pve",
+         "status": "command '/usr/bin/termproxy 5900 --path /vms/150 --perm VM.Console --vncticket-endpoint -- "
+                   "/bin/login -f root' failed: exit code 1"}]
     d["x_certs"] = [{"node": n["name"], "what": "web", "file": "pve-ssl.pem", "name": f"{n['name']}.example.lan",
                      "until": e_ + (20 + 300 * i) * 86400, "days": 20 + 300 * i, "acme": False} for i, n in enumerate(d["nodes"])] + [
                     {"node": "cluster", "what": "ca", "file": "pve-root-ca.pem", "name": "Proxmox Virtual Environment",
