@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.1.0 (4 Dec 2026)
+
+Clearer Needs attention, replication failures from the node logs, and page-layout fixes. No new permissions:
+update with `git pull && ./install.sh`.
+
 ### Changed
 - Needs attention ranks warnings by how serious they are: network and cluster faults first, then gaps in backups
   and replication, then room running out, then one guest's restart and routine upkeep.
